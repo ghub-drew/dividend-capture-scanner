@@ -67,7 +67,7 @@ try {
 } catch {}
 
 try {
-    & $python dividend_scanner_v10.py *> $log
+    & $python dividend_scanner_v11.py *> $log
     $code = $LASTEXITCODE
 } finally {
     # Hand sleep control back to Windows whether the scan succeeded or not.

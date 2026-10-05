@@ -194,7 +194,7 @@
     <a href="docs.html" class="active">Documentation</a>
     <a href="changelog.html">Changelog</a>
     <a href="paper-trading.html">Paper Trading</a>
-    <a href="dividend_scanner_v10.py" download>Download Scanner</a>
+    <a href="dividend_scanner_v11.py" download>Download Scanner</a>
   </div>
 
   <header>
@@ -240,7 +240,7 @@
     <h2><span class="ic">▶️</span> 3. Running the Scanner</h2>
     <p>Open PowerShell or Command Prompt, go to the folder where you saved the scanner, and run it. Replace the path with your actual folder location.</p>
     <div class="code-block">cd "C:\Users\YourName\Documents\stock scanner"
-python dividend_scanner_v10.py</div>
+python dividend_scanner_v11.py</div>
     <p>It scans roughly 576 stocks in parallel and runs a rebound analysis on every stock that passes the filters, finishing in about 1 to 2 minutes. When it finishes, the ranked list prints in the window and is saved in the same folder in two formats: a plain <code>candidates_YYYYMMDD.csv</code> and a formatted <code>candidates_YYYYMMDD.xlsx</code> for Excel, with a bold locked header row and sized columns so it is easy to read.</p>
     <div class="note"><strong>Tip:</strong> Close any open <code>candidates_*.csv</code> or <code>candidates_*.xlsx</code> file before running, otherwise the scanner cannot save the new one.</div>
     <h3>Automatic morning run</h3>
@@ -338,6 +338,7 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
       <tr><td>Days Until</td><td>Trading days until the ex-dividend date.</td></tr>
       <tr><td>Annual Yield</td><td>The full year's dividend as a percentage of the stock price. The list is ranked by yield and rebound together.</td></tr>
       <tr><td>Capture Yield</td><td>The single dividend payment as a percentage of the price. This is what you actually collect per trade.</td></tr>
+      <tr><td>Div Check</td><td>Whether the dividend history behind the figures looks complete. The payment a trade expects to collect is taken from the last dividend actually paid, so a gap in the data can no longer double it. "OK" means the payments over the last year add up to the published annual rate. "Gap?" means they fall short, so a payment is probably missing from the data. "Changed?" means they add up to more, which usually means the dividend was raised. "Stale" means the last payment on record is too old to be current, and "No history" means there is none at all; in both of those cases the annual rate divided by four is used instead.</td></tr>
       <tr><td>Div/100sh</td><td>The dividend in dollars for one 100-share round lot.</td></tr>
       <tr><td>Capital</td><td>The cost of buying 100 shares.</td></tr>
       <tr><td>AfterTax35/100</td><td>The dividend per 100 shares after 35% tax (the conservative estimate).</td></tr>
@@ -370,6 +371,7 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
       <tr><td>Cash Free</td><td>When the money is ready for the next trade (one settlement day after the sale).</td></tr>
       <tr><td>Worst Reb</td><td>The honest risk: the longest that stock has ever taken to recover.</td></tr>
       <tr><td>Shares / Cost $</td><td>Whole 100-share lots bought with the available capital, and what they cost.</td></tr>
+      <tr><td>Div Check</td><td>The same data-quality flag as on the candidates list, repeated here because this is where the dividend turns into a dollar figure. Anything other than "OK" means the payment history behind Gross Div $ is worth checking before the trade is taken.</td></tr>
       <tr><td>Gross Div $</td><td>The dividend collected before tax and fees.</td></tr>
       <tr><td>Net 35% $ / Net 25% $</td><td>What is kept after any financing fee and tax, shown at both tax rates.</td></tr>
       <tr><td>Running 35% $ / Running 25% $</td><td>The total profit building up across the sequence of trades, at each tax rate.</td></tr>
@@ -377,6 +379,10 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
     <p>When a slice's capital is free, the plan looks at the candidates that can be bought within the next 5 trading days and takes the one with the best score, so the money never sits idle waiting for a distant trade.</p>
     <h3>What the plan already knows you hold</h3>
     <p>The settings include a list of the positions the account is holding right now, and the plan reads it before doing anything else. Two things follow from that. A stock already owned is never proposed again, so the plan cannot tell you to double up on a position you are already sitting in. And a slice whose money is still tied up gets no trade until the cash is expected back. If a position has no sell date because it is still below the price it was bought at, its slice is marked blocked and left out of the plan entirely, which is the honest answer: pretending that money is available is what turns a plan into one that cannot actually be funded. The run prints the status of every slice above the plan, so it is always clear how much of the capital is genuinely free.</p>
+    <h3>When a sell date comes and goes</h3>
+    <p>The date next to a holding is when its cash is <em>expected</em> back, which is a forecast, not a fact. If that day arrives and the position has not actually been sold, the money is not back either. The plan treats a date that has passed the same way it treats a position with no date at all: the slice stays busy and gets no trades. It also says so, naming the stock and the date it was due, so the reason is visible rather than buried. The alternative, letting the date quietly lapse and calling the slice free, is what puts trades in the calendar against money that is still tied up.</p>
+    <h3>When the holdings list is out of date</h3>
+    <p>The holdings list is kept by hand, and a stale one is worse than none at all, because the plan it produces reads as authoritative. So the settings record the day the list was last checked against the account, and if that is more than a few days ago, or if any sell date on it has already passed, the run prints no plan, no estimate and no calendar. It explains what to fix instead: bring the list back in line with the account, clear the sell date on anything still held, and set the checked date to today. The candidate list is unaffected and still prints in full, since which stocks are worth buying does not depend on what the account happens to be holding.</p>
     <h3>The sector concentration warning</h3>
     <p>Running several slices is meant to spread risk. It only does that if the slices are in different parts of the market, and high dividend yields are concentrated in a handful of rate-sensitive sectors, so picking the top few names off the list can quietly put every pot into the same bet. Whenever two or more slices would hold the same sector at the same time, the plan prints a warning naming the sector and the stocks involved.</p>
     <h3>The visual calendar</h3>
@@ -385,7 +391,7 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
 
   <section id="config">
     <h2><span class="ic">⚙️</span> 9. Configuration</h2>
-    <p>All the filter settings live at the top of <code>dividend_scanner_v10.py</code> and can be changed at any time:</p>
+    <p>All the filter settings live at the top of <code>dividend_scanner_v11.py</code> and can be changed at any time:</p>
     <div class="code-block">MIN_ANNUAL_YIELD     = 0.03      # 3% floor
 MIN_AVG_VOLUME       = 100_000   # shares per day
 MIN_STOCK_PRICE      = 5.0       # dollars
@@ -399,12 +405,17 @@ N_SLICES             = 4         # how many independent pots run at once
 FINANCE_FEE          = 0.00      # cut taken by a trade-financing company, if any
 EXCLUDED_SECTORS     = [...]     # sectors dropped from the results entirely
 HOLDINGS             = [...]     # what the account is holding right now
+HOLDINGS_AS_OF       = "..."     # the day that list was last checked
+HOLDINGS_MAX_AGE_DAYS = 3        # refuse to plan once the list is older than this
+DIV_RECENCY_DAYS     = 400       # ignore a last dividend older than this
+DIV_CHECK_TOLERANCE  = 0.15      # how far the year's payments may sit from the annual rate
 FAVORED_TICKERS      = [...]     # the preferred list: names safe to hold long
 PREFERRED_EDGE       = 0.10      # preferred names win plan picks within 10%</div>
     <p>For example, to only see stocks paying 5% or more, change <code>MIN_ANNUAL_YIELD</code> to <code>0.05</code>. To change the tax estimates, adjust <code>TAX_RATE_HIGH</code> and <code>TAX_RATE_LOW</code> (for example <code>0.24</code> for 24%); the column names follow automatically.</p>
     <p><code>CAPITAL</code> is the size of one slice, not the total. Four slices of $50,000 means $200,000 committed in four pots that trade independently. Raising <code>CAPITAL</code> on its own makes each individual position bigger, which is a real risk in thinly traded names, so it is usually better to add slices than to enlarge them.</p>
     <p><code>EXCLUDED_SECTORS</code> drops whole sectors from the results, and the run reports how many names were removed so an excluded sector is never silently missing. Worth knowing before using it: excluding a sector removes the names, not the risk behind them. Interest rates move real estate, utilities, lending companies and bond funds alike, so ruling out one of them narrows the list without removing the exposure that comes with high yields.</p>
-    <p><code>HOLDINGS</code> is the list of positions the account currently owns, with the slice each one sits in and the date its cash is expected back. Leaving the date out marks the position as stuck and blocks that slice. Keeping this list current matters: an out-of-date list produces a plan that looks fine and cannot be funded.</p>
+    <p><code>HOLDINGS</code> is the list of positions the account currently owns, with the slice each one sits in and the date its cash is expected back. Leaving the date out marks the position as stuck and blocks that slice. Keeping this list current matters: an out-of-date list produces a plan that looks fine and cannot be funded, which is why <code>HOLDINGS_AS_OF</code> and <code>HOLDINGS_MAX_AGE_DAYS</code> exist. Set <code>HOLDINGS_AS_OF</code> to the day the list was last checked against the account; once it is older than <code>HOLDINGS_MAX_AGE_DAYS</code> the plan is refused rather than printed.</p>
+    <p><code>DIV_RECENCY_DAYS</code> is how far back a dividend can be and still count as the current payment; anything older falls back to the published annual rate divided by four. <code>DIV_CHECK_TOLERANCE</code> is how far the last year's payments may sit from the annual rate before the Div Check column flags them, so 0.15 means a 15% difference either way is treated as normal rounding.</p>
   </section>
 
   <section id="data">
@@ -416,7 +427,7 @@ PREFERRED_EDGE       = 0.10      # preferred names win plan picks within 10%</di
   </section>
 
   <footer>
-    <p>Dividend Capture Scanner v10 &middot; Developed by Andrew D. &middot; <a href="index.html">Back to home</a></p>
+    <p>Dividend Capture Scanner v11 &middot; Developed by Andrew D. &middot; <a href="index.html">Back to home</a></p>
   </footer>
 
 </div>

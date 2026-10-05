@@ -128,7 +128,7 @@
     <a href="docs.html">Documentation</a>
     <a href="changelog.html" class="active">Changelog</a>
     <a href="paper-trading.html">Paper Trading</a>
-    <a href="dividend_scanner_v10.py" download>Download Scanner</a>
+    <a href="dividend_scanner_v11.py" download>Download Scanner</a>
   </div>
 
   <header>
@@ -139,12 +139,30 @@
 
   <div class="timeline">
 
-    <!-- v10 -->
+    <!-- v11 -->
     <div class="release" style="--dot:#4ade80;">
       <div class="release-card">
         <div class="release-head">
-          <span class="version">v10</span>
+          <span class="version">v11</span>
           <span class="badge current">Current</span>
+          <span class="release-date">September 9, 2026</span>
+        </div>
+        <div class="release-title">The dividend figure is read from what was actually paid, and a forecast is no longer treated as a fact.</div>
+        <ul class="changes">
+          <li><span class="lbl fix">Fix</span> The dividend a single trade expects to collect was being worked out by taking the published annual rate and dividing it by the number of payments the data showed in the last year. When a payment was missing from that data the count came out too low and the figure came out too high, silently. One stock was showing double its real dividend, and because that number feeds the capture yield, the dollar figures, the ranking and the plan's estimate, it was wrong everywhere at once. The payment is now read from the last dividend actually paid. <em>(Columns: Capture Yield, Div/100sh, Capital, AfterTax35/100, AfterTax25/100, Ann.Eff%, Score, Gross Div $)</em></li>
+          <li><span class="lbl new">New</span> A data-quality column saying whether the payment history behind the figures looks complete: whether the last year of payments adds up to the published annual rate, falls short of it, or exceeds it. A gap in the data is now visible on the row instead of hiding inside a number. <em>(Column: Div Check)</em></li>
+          <li><span class="lbl fix">Fix</span> A holding whose expected sell date had already passed was treated as though the money had come back, so the plan booked trades against capital that was still tied up in an unsold position. That date is a forecast, not a fact. A date that has passed without the position being sold now keeps its pot busy and is reported as out of date.</li>
+          <li><span class="lbl new">New</span> The holdings list now records the day it was last checked against the account, and the plan refuses to run on a list that is stale or that carries a sell date which has already passed. It prints what to fix instead of an estimate that cannot be funded. The candidate list is unaffected and still prints in full.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- v10 -->
+    <div class="release" style="--dot:#64748b;">
+      <div class="release-card">
+        <div class="release-head">
+          <span class="version">v10</span>
+          <span class="badge older">Older</span>
           <span class="release-date">August 23, 2026</span>
         </div>
         <div class="release-title">Several pots of capital, and a plan that knows what is already held.</div>

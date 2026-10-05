@@ -1,5 +1,5 @@
 """
-Dividend Capture Scanner  (v10)
+Dividend Capture Scanner  (v11)
 Pulls upcoming ex-dividend dates from Yahoo Finance and ranks the best
 dividend-capture candidates.
 
@@ -15,6 +15,12 @@ What it looks at:
   - Drop ratio            : how much the price actually falls on the ex-date
                             compared with the dividend paid. Below 1.0 means
                             the stock gives up less than the dividend.
+  - Div check             : the per-payment dividend is taken from the last
+                            dividend actually paid, not from the annual rate
+                            divided by a guessed payment count. This column
+                            says whether the payment history looks complete,
+                            so a gap in the data can no longer silently double
+                            the dividend a trade is expected to collect.
   - Price trend           : up / down / mixed, from moving averages on
                             dividend-adjusted (total-return) prices, so big
                             payers aren't unfairly flagged as falling.
@@ -38,7 +44,11 @@ What it looks at:
                             after tax and any financing fee. The plan knows
                             what is already held (see HOLDINGS) so it never
                             proposes a stock the account already owns and never
-                            schedules a pot whose money is still tied up.
+                            schedules a pot whose money is still tied up. A
+                            holding whose expected free date has already passed
+                            without the position being sold keeps its pot busy
+                            and is reported as STALE, because that date is a
+                            forecast, not a fact.
   - Preferred list        : a quality whitelist (see FAVORED_TICKERS) of names
                             judged safe to keep holding if a rebound takes far
                             longer than expected. They are flagged in the
@@ -174,18 +184,39 @@ SETTLEMENT_DAYS = 1       # trading days for sale proceeds to settle (T+1)
 # still tied up. Keep it current: an out-of-date list produces a plan that
 # looks fine and is not fundable.
 #   slice  : which pot the position sits in (1 to N_SLICES)
-#   free   : the date the cash is expected back (YYYY-MM-DD), or None if the
+#   free   : the date the cash is expected BACK (YYYY-MM-DD), or None if the
 #            position is stuck below its entry price with no sell date, which
 #            blocks that slice until it is sold.
+#
+# A free date is a FORECAST, not a fact. If it passes and the position was not
+# actually sold, the slice is still occupied - so the plan treats the date as
+# STALE, keeps the slice busy, and refuses to schedule against that money.
+#
+# HOLDINGS_AS_OF is the date this list was last checked against the real
+# account. The plan will not be built if it is older than HOLDINGS_MAX_AGE_DAYS
+# or if any free date has expired, because a plan built on a stale book
+# overstates what the account can earn and reads as authoritative anyway.
+HOLDINGS_AS_OF        = "2026-10-05"  # last time this list was verified
+HOLDINGS_MAX_AGE_DAYS = 3             # refuse to plan once it is older than this
+
 HOLDINGS = [
     {"slice": 1, "ticker": "O",    "shares": 700,  "entry": 65.74, "free": None},
-    {"slice": 3, "ticker": "KHC",  "shares": 1900, "entry": 25.44, "free": "2026-09-08"},
-    {"slice": 4, "ticker": "AMCR", "shares": 1000, "entry": 45.40, "free": "2026-09-08"},
+    {"slice": 2, "ticker": "CSWC", "shares": 1900, "entry": 25.11, "free": None},
+    {"slice": 3, "ticker": "KHC",  "shares": 1900, "entry": 25.44, "free": None},
+    {"slice": 4, "ticker": "AMCR", "shares": 1000, "entry": 45.40, "free": None},
 ]
 
 # ─── Liquidity rating thresholds (avg shares/day) ───
 THIN_VOLUME = 500_000
 HIGH_VOLUME = 2_000_000
+
+# ─── Dividend-figure config ───
+# The dividend a single capture collects is taken from the LAST PAYMENT
+# ACTUALLY MADE, read out of the price history. The old method (annual rate
+# divided by the number of payments Yahoo shows in the last year) doubles the
+# figure whenever Yahoo's payment history has a gap, and it does so silently.
+DIV_RECENCY_DAYS   = 400   # ignore a "last dividend" older than this, it is not current
+DIV_CHECK_TOLERANCE = 0.15  # trailing-year total may differ from the annual rate by this
 
 # ─── Rebound-metric config ───
 REBOUND_LOOKBACK_EVENTS = 8     # measure the last N ex-dividend events
@@ -197,6 +228,69 @@ MIN_ENTRY_EVENTS = 3            # need at least this many past events to call a 
 
 # ─── Scan performance ───
 MAX_WORKERS = 8                 # parallel requests to Yahoo Finance
+
+
+def dividend_per_capture(hist: pd.DataFrame, div_rate: float):
+    """
+    Works out how much ONE dividend payment is worth, and how much the
+    dividend data can be trusted.
+
+    Returns (div_per_capture, div_check).
+
+    The figure comes from the LAST DIVIDEND ACTUALLY PAID in the price
+    history. The annual rate is only used as a fallback, when the history
+    holds no payment at all or the newest one is too old to be current.
+
+    Why it is done this way: dividing the annual rate by the number of
+    payments seen in the last year assumes that count is right. When the
+    history has a gap the count comes out too low and the per-payment figure
+    comes out too high, by exactly the proportion of the gap. A quarterly
+    payer missing two quarters looks like a semi-annual payer and its
+    dividend doubles, with nothing in the output to show it happened.
+
+    div_check compares the last twelve months of payments against the
+    published annual rate, so that gap becomes visible instead:
+      OK          - the two agree, the history looks complete
+      Gap?        - the history totals well under the annual rate, payments
+                    are probably missing, so treat the figure with care
+      Changed?    - the history totals well over the annual rate, usually a
+                    cut, a raise or a special payment
+      No history  - no payments in the history at all, the figure is the
+                    annual rate divided by four
+    """
+    fallback = div_rate / 4
+
+    if "Dividends" not in hist.columns:
+        return fallback, "No history"
+
+    paid = hist["Dividends"][hist["Dividends"] > 0]
+    if paid.empty:
+        return fallback, "No history"
+
+    last_date = paid.index.max()
+    last_amount = float(paid.loc[last_date])
+
+    # Trailing twelve months of payments, measured against the annual rate.
+    one_year_ago = hist.index.max() - pd.Timedelta(days=365)
+    ttm_sum = float(paid[paid.index >= one_year_ago].sum())
+
+    age_days = (hist.index.max() - last_date).days
+    if age_days > DIV_RECENCY_DAYS or last_amount <= 0:
+        # Nothing current to read, fall back on the published annual rate.
+        return fallback, "Stale"
+
+    if ttm_sum <= 0:
+        check = "Gap?"
+    else:
+        ratio = ttm_sum / div_rate
+        if ratio < 1 - DIV_CHECK_TOLERANCE:
+            check = "Gap?"
+        elif ratio > 1 + DIV_CHECK_TOLERANCE:
+            check = "Changed?"
+        else:
+            check = "OK"
+
+    return last_amount, check
 
 
 def compute_rebound(hist: pd.DataFrame):
@@ -389,13 +483,9 @@ def fetch_candidate(ticker: str, today: datetime):
         # Expensive step: history, only for stocks that passed the cheap filters
         hist = stock.history(period="2y", auto_adjust=False)
 
-        freq = 4
-        if "Dividends" in hist.columns:
-            one_year_ago = hist.index.max() - pd.Timedelta(days=365)
-            recent = hist.index[(hist["Dividends"] > 0) & (hist.index >= one_year_ago)]
-            if len(recent) > 0:
-                freq = len(recent)
-        div_per_capture = div_rate / freq
+        # One payment, taken from the last dividend actually paid (see the
+        # function for why the annual rate is not divided by a payment count).
+        div_per_capture, div_check = dividend_per_capture(hist, div_rate)
         capture_yield = div_per_capture / price
 
         avg_reb, worst_display, success, expected_days, events = compute_rebound(hist)
@@ -438,6 +528,7 @@ def fetch_candidate(ticker: str, today: datetime):
             "Days Until":    days_until,
             "Annual Yield":  f"{annual_yield:.2%}",
             "Capture Yield": f"{capture_yield:.2%}",
+            "Div Check":     div_check,
             "Div/100sh":     round(div_dollars, 2),
             "Capital":       int(round(capital, 0)),
             COL_AT_HIGH:     round(aftertax_high, 2),
@@ -495,8 +586,15 @@ def slice_states(today64):
     a slice holding a position with no sell date (stuck below its entry price)
     is BLOCKED and gets no trades scheduled at all, because pretending the
     money is available is what makes a plan unfundable.
+
+    A free date that has ALREADY PASSED is treated as STALE and blocks the
+    slice. The date says when the cash was expected back, not when it arrived,
+    so a date in the past with the position still listed means the sale never
+    happened. Reading it as a fact frees a pot that still holds stock, which is
+    the same unfundable plan arrived at from the opposite direction.
     """
-    states = {s: {"free": today64, "blocked": None, "holding": None, "hold_until": None}
+    states = {s: {"free": today64, "blocked": None, "holding": None,
+                  "hold_until": None, "stale": None}
               for s in range(1, N_SLICES + 1)}
     for h in HOLDINGS:
         s = h.get("slice")
@@ -505,6 +603,12 @@ def slice_states(today64):
         states[s]["holding"] = h["ticker"]
         if h.get("free"):
             free = np.datetime64(h["free"], "D")
+            if free < today64:
+                # The date expired without the position being sold. Block the
+                # slice and say so, rather than quietly letting the date lapse.
+                states[s]["blocked"] = h["ticker"]
+                states[s]["stale"] = str(free)
+                continue
             if free > states[s]["free"]:
                 states[s]["free"] = free
             # kept separately: "free" moves as trades are scheduled, this does not
@@ -512,6 +616,39 @@ def slice_states(today64):
         else:
             states[s]["blocked"] = h["ticker"]
     return states
+
+
+def holdings_staleness(today64):
+    """
+    Reasons the HOLDINGS list cannot be trusted today, as a list of strings.
+    An empty list means it is current.
+
+    Two ways it goes stale: nobody has checked it against the account lately
+    (HOLDINGS_AS_OF), or a position's expected free date has come and gone with
+    the position still on the list. Either way the plan built on top of it
+    overstates what the account can earn, so the plan is not built at all.
+    """
+    reasons = []
+
+    try:
+        as_of = np.datetime64(HOLDINGS_AS_OF, "D")
+    except (ValueError, TypeError):
+        return [f"HOLDINGS_AS_OF is not a valid date: {HOLDINGS_AS_OF!r}"]
+
+    age = int((today64 - as_of) / np.timedelta64(1, "D"))
+    if age > HOLDINGS_MAX_AGE_DAYS:
+        reasons.append(f"last checked {HOLDINGS_AS_OF}, {age} days ago "
+                       f"(limit is {HOLDINGS_MAX_AGE_DAYS})")
+
+    for h in HOLDINGS:
+        if not h.get("free"):
+            continue
+        free = np.datetime64(h["free"], "D")
+        if free < today64:
+            reasons.append(f"{h['ticker']} in slice {h.get('slice')} was due free "
+                           f"{h['free']} and is still listed as held")
+
+    return reasons
 
 
 def build_rotation_plan(df: pd.DataFrame, today: datetime):
@@ -564,6 +701,7 @@ def build_rotation_plan(df: pd.DataFrame, today: datetime):
             "gross": gross,
             "net_high": after_fee * (1 - TAX_RATE_HIGH),
             "net_low": after_fee * (1 - TAX_RATE_LOW),
+            "div_check": row["Div Check"],
             "score": row["Score"], "worst": row["_worst"], "sector": row["_sector"],
             "pref": row["Ticker"] in FAVORED_TICKERS,
         })
@@ -626,6 +764,7 @@ def build_rotation_plan(df: pd.DataFrame, today: datetime):
             "Worst Reb":  pick["worst"] if pick["worst"] is not None else "N/A",
             "Shares":     pick["shares"],
             "Cost $":     int(round(pick["cost"])),
+            "Div Check":  pick["div_check"],
             "Gross Div $": round(pick["gross"], 2),
             COL_NET_HIGH: round(pick["net_high"], 2),
             COL_NET_LOW:  round(pick["net_low"], 2),
@@ -737,8 +876,13 @@ td .n{{font-weight:600;color:#94a3b8;}}
     if blocked or busy:
         lines = []
         for s, st in blocked:
-            lines.append(f'Slice {s} is blocked: it still holds {st["blocked"]}, '
-                         f'which has no sell date yet. No trades are scheduled for it.')
+            if st.get("stale"):
+                lines.append(f'Slice {s} is blocked: it still holds {st["blocked"]}, '
+                             f'which was due to free up {st["stale"]} and did not. '
+                             f'The money is treated as still tied up.')
+            else:
+                lines.append(f'Slice {s} is blocked: it still holds {st["blocked"]}, '
+                             f'which has no sell date yet. No trades are scheduled for it.')
         for s, st in busy:
             lines.append(f'Slice {s} holds {st["holding"]} until {str(st["hold_until"])}, '
                          f'so its first trade below starts from that date.')
@@ -824,7 +968,7 @@ def save_excel(shown: pd.DataFrame, plan_df: pd.DataFrame, out_file: str):
 def run_scanner():
     today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     total_capital = CAPITAL * N_SLICES
-    print(f"\nDividend Capture Scanner v10 - {today.strftime('%Y-%m-%d')}")
+    print(f"\nDividend Capture Scanner v11 - {today.strftime('%Y-%m-%d')}")
     print(f"Looking for ex-dates within the next {EX_DATE_WINDOW_DAYS} days")
     print(f"After-tax figures shown at two rates: {TAX_RATE_HIGH:.0%} (conservative) and {TAX_RATE_LOW:.0%} (optimistic)")
     fee_note = f", financing fee {FINANCE_FEE:.0%}" if FINANCE_FEE > 0 else ""
@@ -833,6 +977,7 @@ def run_scanner():
         print(f"Currently held ({len(HOLDINGS)}): "
               + ", ".join(f"{h['ticker']} in slice {h['slice']}" for h in HOLDINGS)
               + " - these are excluded from the plan")
+        print(f"Holdings list last checked against the account: {HOLDINGS_AS_OF}")
     if EXCLUDED_SECTORS:
         print(f"Excluded sectors: {', '.join(EXCLUDED_SECTORS)}")
     print(f"Preferred list: {len(FAVORED_TICKERS)} names flagged and favored in the plan\n")
@@ -882,7 +1027,7 @@ def run_scanner():
 
     display_cols = [
         "Ticker", "Name", "Pref", "Sector", "Price", "Ex-Date", "Days Until",
-        "Annual Yield", "Capture Yield", "Div/100sh", "Capital",
+        "Annual Yield", "Capture Yield", "Div Check", "Div/100sh", "Capital",
         COL_AT_HIGH, COL_AT_LOW,
         "Avg Reb", "Worst Reb", "Recovered", "Best Entry", "Drop Ratio",
         "Trend", "Liquidity", "Beta", "Ann.Eff%", "Score",
@@ -902,6 +1047,13 @@ def run_scanner():
     print(f"                  EXCLUDED_SECTORS); the plan also warns when slices overlap in one")
     print(f"  Annual Yield  = full year's dividend as % of price (ranked by this, higher is better)")
     print(f"  Capture Yield = single dividend payment as % of price (what you collect per trade)")
+    print(f"  Div Check     = whether the dividend history backs up the figure being used.")
+    print(f"                  The per-payment dividend is read from the last payment actually")
+    print(f"                  made, then the last twelve months of payments are compared with")
+    print(f"                  the published annual rate: OK = they agree; 'Gap?' = the history")
+    print(f"                  totals well under the annual rate so payments look missing;")
+    print(f"                  'Changed?' = well over, usually a cut, raise or special payment;")
+    print(f"                  'No history'/'Stale' = the annual rate divided by four was used")
     print(f"  Div/100sh     = dividend dollars for one 100-share round lot")
     print(f"  Capital       = cost of 100 shares")
     print(f"  {COL_AT_HIGH}= dividend dollars per 100 shares after {TAX_RATE_HIGH:.0%} tax (the conservative estimate)")
@@ -919,7 +1071,26 @@ def run_scanner():
     print(f"                  taxed at {TAX_RATE_HIGH:.0%}; failed recoveries are charged at the full {REBOUND_MAX_DAYS}-day wait")
     print(f"  Score         = Ann.Eff% adjusted down for downtrend and thin liquidity")
 
-    plan_df, states = build_rotation_plan(df, today)
+    # The plan is only as good as the holdings list behind it. A stale list
+    # inflates the headline estimate and still reads as authoritative, so no
+    # plan is printed at all until the list is brought back into line.
+    today64 = np.datetime64(today.date(), "D")
+    stale_reasons = holdings_staleness(today64)
+    if stale_reasons:
+        print(f"\n{'='*140}")
+        print("  NO ROTATION PLAN - THE HOLDINGS LIST IS OUT OF DATE")
+        print(f"{'='*140}")
+        for r in stale_reasons:
+            print(f"  - {r}")
+        print(f"\n  A plan built on a stale book overstates what the account can earn and")
+        print(f"  gives no sign that it has done so, which is worse than no plan at all.")
+        print(f"  Fix it in HOLDINGS at the top of this script: remove positions that have")
+        print(f"  been sold, set 'free' to None for anything still held with no sell date,")
+        print(f"  then set HOLDINGS_AS_OF to today and run again. The candidate table above")
+        print(f"  is unaffected - it does not depend on what the account holds.")
+        plan_df, states = pd.DataFrame(), slice_states(today64)
+    else:
+        plan_df, states = build_rotation_plan(df, today)
 
     blocked = [(s, st) for s, st in sorted(states.items()) if st["blocked"]]
     busy = [(s, st) for s, st in sorted(states.items())
@@ -929,8 +1100,13 @@ def run_scanner():
         print("  SLICE STATUS")
         print(f"{'='*140}")
         for s, st in blocked:
-            print(f"  Slice {s}: BLOCKED - still holds {st['blocked']} with no sell date. "
-                  f"No trades scheduled for this slice.")
+            if st["stale"]:
+                print(f"  Slice {s}: BLOCKED - still holds {st['blocked']}, which was due to free "
+                      f"up {st['stale']} and did not. That date was a forecast, so the money is "
+                      f"treated as still tied up.")
+            else:
+                print(f"  Slice {s}: BLOCKED - still holds {st['blocked']} with no sell date. "
+                      f"No trades scheduled for this slice.")
         for s, st in busy:
             print(f"  Slice {s}: holds {st['holding']} until {str(st['hold_until'])}. "
                   f"Its first trade below starts from that date.")
@@ -972,7 +1148,7 @@ def run_scanner():
             print(f"\nSaved to {cal_file} (visual calendar - open it in any browser)")
         except PermissionError:
             print(f"\nCould not save {cal_file} - close it in the browser/editor and rerun.")
-    else:
+    elif not stale_reasons:
         print("\nNo rotation plan could be built. Either no candidates have reliable")
         print("rebound history, or every slice is already committed.")
 
