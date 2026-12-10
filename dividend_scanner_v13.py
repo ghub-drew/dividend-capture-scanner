@@ -1,5 +1,5 @@
 """
-Dividend Capture Scanner  (v12)
+Dividend Capture Scanner  (v13)
 Pulls upcoming ex-dividend dates from Yahoo Finance and ranks the best
 dividend-capture candidates.
 
@@ -62,6 +62,7 @@ What it looks at:
                             A projected date is marked as such (see Date Src).
 """
 
+import os
 import yfinance as yf
 import pandas as pd
 import numpy as np
@@ -213,15 +214,27 @@ SETTLEMENT_DAYS = 1       # trading days for sale proceeds to settle (T+1)
 # account. The plan will not be built if it is older than HOLDINGS_MAX_AGE_DAYS
 # or if any free date has expired, because a plan built on a stale book
 # overstates what the account can earn and reads as authoritative anyway.
-HOLDINGS_AS_OF        = "2026-10-05"  # last time this list was verified
+HOLDINGS_AS_OF        = None          # last time this list was verified, e.g. "2026-12-10"
 HOLDINGS_MAX_AGE_DAYS = 3             # refuse to plan once it is older than this
 
+# Example of the shape. Leave this empty and the scanner plans as if every
+# slice were free, which is right for someone who is not holding anything yet.
 HOLDINGS = [
-    {"slice": 1, "ticker": "O",    "shares": 700,  "entry": 65.74, "free": None},
-    {"slice": 2, "ticker": "CSWC", "shares": 1900, "entry": 25.11, "free": None},
-    {"slice": 3, "ticker": "KHC",  "shares": 1900, "entry": 25.44, "free": None},
-    {"slice": 4, "ticker": "AMCR", "shares": 1000, "entry": 45.40, "free": None},
+    # {"slice": 1, "ticker": "XYZ", "shares": 700, "entry": 65.74, "free": None},
 ]
+
+# A real account's book is private, so it does not belong in a published file.
+# If a file called holdings_local.py sits next to this script, its HOLDINGS and
+# HOLDINGS_AS_OF replace the two above. That file is ignored by git on purpose.
+HOLDINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "holdings_local.py")
+HOLDINGS_SOURCE = "this script"
+if os.path.exists(HOLDINGS_FILE):
+    _ns = {}
+    with open(HOLDINGS_FILE, encoding="utf-8") as _f:
+        exec(compile(_f.read(), HOLDINGS_FILE, "exec"), _ns)
+    HOLDINGS = _ns["HOLDINGS"]
+    HOLDINGS_AS_OF = _ns["HOLDINGS_AS_OF"]
+    HOLDINGS_SOURCE = "holdings_local.py"
 
 # ─── Liquidity rating thresholds (avg shares/day) ───
 THIN_VOLUME = 500_000
@@ -706,6 +719,9 @@ def holdings_staleness(today64):
     """
     reasons = []
 
+    if not HOLDINGS and HOLDINGS_AS_OF is None:
+        return []   # no book is kept at all, so there is nothing to be stale
+
     try:
         as_of = np.datetime64(HOLDINGS_AS_OF, "D")
     except (ValueError, TypeError):
@@ -1046,16 +1062,20 @@ def save_excel(shown: pd.DataFrame, plan_df: pd.DataFrame, out_file: str):
 def run_scanner():
     today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     total_capital = CAPITAL * N_SLICES
-    print(f"\nDividend Capture Scanner v12 - {today.strftime('%Y-%m-%d')}")
+    print(f"\nDividend Capture Scanner v13 - {today.strftime('%Y-%m-%d')}")
     print(f"Looking for ex-dates within the next {EX_DATE_WINDOW_DAYS} days")
     print(f"After-tax figures shown at two rates: {TAX_RATE_HIGH:.0%} (conservative) and {TAX_RATE_LOW:.0%} (optimistic)")
     fee_note = f", financing fee {FINANCE_FEE:.0%}" if FINANCE_FEE > 0 else ""
     print(f"Rotation capital: {N_SLICES} slices of ${CAPITAL:,} = ${total_capital:,}{fee_note}")
     if HOLDINGS:
-        print(f"Currently held ({len(HOLDINGS)}): "
+        print(f"Currently held ({len(HOLDINGS)}, from {HOLDINGS_SOURCE}): "
               + ", ".join(f"{h['ticker']} in slice {h['slice']}" for h in HOLDINGS)
               + " - these are excluded from the plan")
         print(f"Holdings list last checked against the account: {HOLDINGS_AS_OF}")
+    else:
+        print(f"NO HOLDINGS LISTED (no holdings_local.py found, and HOLDINGS in this script is")
+        print(f"empty). Every slice is treated as free. If the account does hold something,")
+        print(f"this plan overstates what it can do.")
     if EXCLUDED_SECTORS:
         print(f"Excluded sectors: {', '.join(EXCLUDED_SECTORS)}")
     print(f"Preferred list: {len(FAVORED_TICKERS)} names flagged and favored in the plan\n")
@@ -1165,7 +1185,7 @@ def run_scanner():
             print(f"  - {r}")
         print(f"\n  A plan built on a stale book overstates what the account can earn and")
         print(f"  gives no sign that it has done so, which is worse than no plan at all.")
-        print(f"  Fix it in HOLDINGS at the top of this script: remove positions that have")
+        print(f"  Fix it in HOLDINGS ({HOLDINGS_SOURCE}): remove positions that have")
         print(f"  been sold, set 'free' to None for anything still held with no sell date,")
         print(f"  then set HOLDINGS_AS_OF to today and run again. The candidate table above")
         print(f"  is unaffected - it does not depend on what the account holds.")

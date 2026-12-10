@@ -23,3 +23,6 @@ HANDBOOK.md
 *.xlsx
 *.xlsm
 *.pdf
+
+# Private account book - never publish
+holdings_local.py

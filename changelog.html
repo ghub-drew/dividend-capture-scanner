@@ -128,7 +128,7 @@
     <a href="docs.html">Documentation</a>
     <a href="changelog.html" class="active">Changelog</a>
     <a href="paper-trading.html">Paper Trading</a>
-    <a href="dividend_scanner_v12.py" download>Download Scanner</a>
+    <a href="dividend_scanner_v13.py" download>Download Scanner</a>
   </div>
 
   <header>
@@ -139,12 +139,28 @@
 
   <div class="timeline">
 
-    <!-- v12 -->
+    <!-- v13 -->
     <div class="release" style="--dot:#4ade80;">
       <div class="release-card">
         <div class="release-head">
-          <span class="version">v12</span>
+          <span class="version">v13</span>
           <span class="badge current">Current</span>
+          <span class="release-date">December 10, 2026</span>
+        </div>
+        <div class="release-title">The account's positions move out of the script into a private file.</div>
+        <ul class="changes">
+          <li><span class="lbl new">New</span> The holdings list can be kept in a separate file, <code>holdings_local.py</code>, next to the script. When that file exists the scanner reads <code>HOLDINGS</code> and <code>HOLDINGS_AS_OF</code> from it and names the source at the top of the run. A real book is private and a published script should never carry one; until now it did.</li>
+          <li><span class="lbl imp">Improved</span> The script itself now ships with an empty holdings list. With no private file, every slice is treated as free and the run prints a plain warning that no book is listed, so an empty list is never mistaken for a checked one. The staleness refusal still applies the moment a list is given a check date.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- v12 -->
+    <div class="release" style="--dot:#64748b;">
+      <div class="release-card">
+        <div class="release-head">
+          <span class="version">v12</span>
+          <span class="badge older">Older</span>
           <span class="release-date">December 10, 2026</span>
         </div>
         <div class="release-title">Option-income funds can be scanned, and an estimated ex-date is labelled as one.</div>

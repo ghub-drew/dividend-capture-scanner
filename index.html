@@ -656,12 +656,12 @@
   <a href="docs.html">Documentation</a>
   <a href="changelog.html">Changelog</a>
   <a href="paper-trading.html">Paper Trading</a>
-  <a href="dividend_scanner_v12.py" download>Download Scanner</a>
+  <a href="dividend_scanner_v13.py" download>Download Scanner</a>
 </div>
 
 <header>
   <div class="eyebrow">Strategy Overview</div>
-  <h1>Dividend Capture Scanner <span style="font-size:0.95rem;font-weight:700;color:#4a90d9;vertical-align:middle;background:#1e3a5f33;border:1px solid #1d4ed855;border-radius:20px;padding:2px 12px;letter-spacing:0.04em;">v12</span></h1>
+  <h1>Dividend Capture Scanner <span style="font-size:0.95rem;font-weight:700;color:#4a90d9;vertical-align:middle;background:#1e3a5f33;border:1px solid #1d4ed855;border-radius:20px;padding:2px 12px;letter-spacing:0.04em;">v13</span></h1>
   <div style="font-size:0.82rem;color:#d4a017;margin-top:6px;margin-bottom:2px;letter-spacing:0.06em;font-weight:500;">Developed by Andrew D.</div>
   <p>A systematic approach to collecting <span class="tip" data-tip="A cash payment a company makes to its shareholders, usually every quarter.">dividend</span> income by timing stock purchases around <span class="tip" data-tip="The cutoff date. You must own the stock before this date to receive the dividend.">ex-dividend dates</span>.</p>
 </header>
@@ -773,10 +773,10 @@
     </button>
     <div class="panel-body">
 
-      <a href="dividend_scanner_v12.py" download class="download-btn">
-        <span>&#8595;</span> Download dividend_scanner_v12.py
+      <a href="dividend_scanner_v13.py" download class="download-btn">
+        <span>&#8595;</span> Download dividend_scanner_v13.py
       </a>
-      <div style="font-size:0.76rem;color:#64748b;margin-bottom:8px;">Latest version. New in v12: option-income funds, which pay a monthly distribution out of option premium, can now be scanned. The data feed publishes no dividend rate or next ex-date for them, so the scanner reads the rate from the last twelve months of payments and projects the next ex-date from the gaps between past ones. A new <em>Date Src</em> column says whether each ex-date was published or estimated, on the candidates list and on the Rotation Plan.</div>
+      <div style="font-size:0.76rem;color:#64748b;margin-bottom:8px;">Latest version. New in v13: the account's positions can live in a separate private file, <code>holdings_local.py</code>, instead of inside the script, so a shared copy of the scanner never carries a real book. The script ships with an empty holdings list and plans as if every slice were free, with a warning saying so. v12 added option-income funds, whose dividend rate and next ex-date are read from their own payment history, and the <em>Date Src</em> column that says whether an ex-date was published or estimated.</div>
 
       <div class="run-steps">
 
@@ -803,7 +803,7 @@
           <div class="run-content">
             <div class="run-title">Run the scanner</div>
             <div class="run-desc">Scans roughly 577 stocks (the S&amp;P 500 plus high-yield names, CEFs, preferreds, and option-income funds). Takes about 1 to 2 minutes to complete.</div>
-            <div class="code-block">python dividend_scanner_v12.py</div>
+            <div class="code-block">python dividend_scanner_v13.py</div>
           </div>
         </div>
 
@@ -840,7 +840,7 @@ rotation_calendar_YYYYMMDD.html</div>
       </div>
 
       <div class="run-note">
-        <strong>Tip:</strong> All filter thresholds (minimum yield, price range, volume, ex-date window) are set at the top of <code>dividend_scanner_v12.py</code> and can be adjusted at any time.
+        <strong>Tip:</strong> All filter thresholds (minimum yield, price range, volume, ex-date window) are set at the top of <code>dividend_scanner_v13.py</code> and can be adjusted at any time.
       </div>
     </div>
   </div>
