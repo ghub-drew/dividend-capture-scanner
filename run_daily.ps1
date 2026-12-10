@@ -67,7 +67,7 @@ try {
 } catch {}
 
 try {
-    & $python dividend_scanner_v11.py *> $log
+    & $python dividend_scanner_v12.py *> $log
     $code = $LASTEXITCODE
 } finally {
     # Hand sleep control back to Windows whether the scan succeeded or not.
@@ -80,4 +80,31 @@ if ($code -eq 0 -and (Test-Path $csv)) {
     "OK   $stamp  scan finished, $csv written" | Set-Content "LAST_RUN.txt" -Encoding utf8
 } else {
     "FAIL $stamp  exit code $code, no candidates file" | Set-Content "LAST_RUN.txt" -Encoding utf8
+}
+
+# Housekeeping, added 12-08 after the folder had grown to 167 candidates files, 24
+# calendars and 150 logs. Keep the last 30 days of dated candidates files and scan
+# logs, and only the newest rotation calendar. Age comes from the date in the
+# filename, never from the file's modified time, so anything without a dated name
+# (the reference workbook, trigger.log, LAST_RUN.txt) is never touched.
+$keepDays = 30
+$cutoff = (Get-Date).AddDays(-$keepDays).ToString("yyyyMMdd")
+$removed = 0
+foreach ($f in Get-ChildItem -File "candidates_*.csv", "candidates_*.xlsx", "logs\scan_*.log") {
+    if ($f.Name -match '^(candidates|scan)_(\d{8})\.(csv|xlsx|log)$' -and $Matches[2] -lt $cutoff) {
+        Remove-Item $f.FullName -ErrorAction SilentlyContinue
+        $removed++
+    }
+}
+$calendars = Get-ChildItem -File "rotation_calendar_*.html" |
+    Where-Object { $_.Name -match '^rotation_calendar_\d{8}\.html$' } |
+    Sort-Object Name
+if ($calendars.Count -gt 1) {
+    $calendars | Select-Object -SkipLast 1 | ForEach-Object {
+        Remove-Item $_.FullName -ErrorAction SilentlyContinue
+        $removed++
+    }
+}
+if ($removed -gt 0) {
+    "TIDY $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  removed $removed files older than $keepDays days" | Add-Content "logs\trigger.log" -Encoding utf8
 }

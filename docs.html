@@ -194,7 +194,7 @@
     <a href="docs.html" class="active">Documentation</a>
     <a href="changelog.html">Changelog</a>
     <a href="paper-trading.html">Paper Trading</a>
-    <a href="dividend_scanner_v11.py" download>Download Scanner</a>
+    <a href="dividend_scanner_v12.py" download>Download Scanner</a>
   </div>
 
   <header>
@@ -240,7 +240,7 @@
     <h2><span class="ic">▶️</span> 3. Running the Scanner</h2>
     <p>Open PowerShell or Command Prompt, go to the folder where you saved the scanner, and run it. Replace the path with your actual folder location.</p>
     <div class="code-block">cd "C:\Users\YourName\Documents\stock scanner"
-python dividend_scanner_v11.py</div>
+python dividend_scanner_v12.py</div>
     <p>It scans roughly 576 stocks in parallel and runs a rebound analysis on every stock that passes the filters, finishing in about 1 to 2 minutes. When it finishes, the ranked list prints in the window and is saved in the same folder in two formats: a plain <code>candidates_YYYYMMDD.csv</code> and a formatted <code>candidates_YYYYMMDD.xlsx</code> for Excel, with a bold locked header row and sized columns so it is easy to read.</p>
     <div class="note"><strong>Tip:</strong> Close any open <code>candidates_*.csv</code> or <code>candidates_*.xlsx</code> file before running, otherwise the scanner cannot save the new one.</div>
     <h3>Automatic morning run</h3>
@@ -275,8 +275,9 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
       <li><strong>Business development companies (BDCs):</strong> firms that lend to mid-sized businesses, often yielding 8% or more.</li>
       <li><strong>Closed-end funds (CEFs):</strong> exchange-traded funds that commonly pay high monthly or quarterly distributions.</li>
       <li><strong>Preferred stocks:</strong> accessed through preferred-stock funds, which pay steady, higher dividends.</li>
+      <li><strong>Option-income funds:</strong> funds that sell options on an index and pay the premium out as a monthly distribution. The data feed publishes no dividend rate or next ex-date for these, so the scanner reads both from the fund's own payment history.</li>
     </ul>
-    <p>Together this is about 576 stocks. Mutual funds are intentionally left out, as they rarely yield enough to be worthwhile. A couple of funds whose headline yields are mostly a return of the investor's own capital were also removed, since those numbers are misleading for capture.</p>
+    <p>Together this is about 577 stocks. Mutual funds are intentionally left out, as they rarely yield enough to be worthwhile. A couple of funds whose headline yields are mostly a return of the investor's own capital were also removed, since those numbers are misleading for capture.</p>
   </section>
 
   <section id="filters">
@@ -335,6 +336,7 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
       <tr><td>Pref</td><td>"Yes" if the stock is on the preferred list: quality names judged safe to keep holding if a rebound takes far longer than expected. Preferred names also win close calls in the Rotation Plan. The list is set at the top of the script.</td></tr>
       <tr><td>Sector</td><td>The part of the market the stock belongs to, for example Utilities or Financial Services. Whole sectors can be ruled out in the settings, and the Rotation Plan uses this to warn when several pots of capital would hold the same sector at the same time. Funds and ETFs have no sector, so they are labelled by type instead.</td></tr>
       <tr><td>Price</td><td>Current share price.</td></tr>
+      <tr><td>Date Src</td><td>Where the ex-dividend date came from. "Yahoo" means the data feed published it. "Estimated" means the feed carries no date for that name, so the scanner projected one from the gaps between the fund's past payments. An estimated date should be checked against the fund's own schedule before a trade is placed.</td></tr>
       <tr><td>Days Until</td><td>Trading days until the ex-dividend date.</td></tr>
       <tr><td>Annual Yield</td><td>The full year's dividend as a percentage of the stock price. The list is ranked by yield and rebound together.</td></tr>
       <tr><td>Capture Yield</td><td>The single dividend payment as a percentage of the price. This is what you actually collect per trade.</td></tr>
@@ -367,6 +369,7 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
       <tr><td>Pref</td><td>"Yes" if the trade is a preferred-list name. When two candidates score within 10% of each other, the preferred one gets the slot.</td></tr>
       <tr><td>Sector</td><td>The trade's sector, so it is obvious at a glance when the plan is leaning on one part of the market.</td></tr>
       <tr><td>Ex-Date</td><td>The ex-dividend date you hold through to earn the dividend.</td></tr>
+      <tr><td>Date Src</td><td>The same flag as on the candidates list. "Estimated" means the ex-date was projected from the fund's payment cadence rather than published, so confirm it before buying.</td></tr>
       <tr><td>Est. Sell</td><td>The expected sell day: the ex-date plus that stock's average rebound time.</td></tr>
       <tr><td>Cash Free</td><td>When the money is ready for the next trade (one settlement day after the sale).</td></tr>
       <tr><td>Worst Reb</td><td>The honest risk: the longest that stock has ever taken to recover.</td></tr>
@@ -391,7 +394,7 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
 
   <section id="config">
     <h2><span class="ic">⚙️</span> 9. Configuration</h2>
-    <p>All the filter settings live at the top of <code>dividend_scanner_v11.py</code> and can be changed at any time:</p>
+    <p>All the filter settings live at the top of <code>dividend_scanner_v12.py</code> and can be changed at any time:</p>
     <div class="code-block">MIN_ANNUAL_YIELD     = 0.03      # 3% floor
 MIN_AVG_VOLUME       = 100_000   # shares per day
 MIN_STOCK_PRICE      = 5.0       # dollars
@@ -409,6 +412,8 @@ HOLDINGS_AS_OF       = "..."     # the day that list was last checked
 HOLDINGS_MAX_AGE_DAYS = 3        # refuse to plan once the list is older than this
 DIV_RECENCY_DAYS     = 400       # ignore a last dividend older than this
 DIV_CHECK_TOLERANCE  = 0.15      # how far the year's payments may sit from the annual rate
+OPTION_INCOME_TICKERS = [...]    # option-income funds read from their own payment history
+EX_DATE_ESTIMATE_EVENTS = 6      # past payments used to project a missing ex-date
 FAVORED_TICKERS      = [...]     # the preferred list: names safe to hold long
 PREFERRED_EDGE       = 0.10      # preferred names win plan picks within 10%</div>
     <p>For example, to only see stocks paying 5% or more, change <code>MIN_ANNUAL_YIELD</code> to <code>0.05</code>. To change the tax estimates, adjust <code>TAX_RATE_HIGH</code> and <code>TAX_RATE_LOW</code> (for example <code>0.24</code> for 24%); the column names follow automatically.</p>
@@ -427,7 +432,7 @@ PREFERRED_EDGE       = 0.10      # preferred names win plan picks within 10%</di
   </section>
 
   <footer>
-    <p>Dividend Capture Scanner v11 &middot; Developed by Andrew D. &middot; <a href="index.html">Back to home</a></p>
+    <p>Dividend Capture Scanner v12 &middot; Developed by Andrew D. &middot; <a href="index.html">Back to home</a></p>
   </footer>
 
 </div>

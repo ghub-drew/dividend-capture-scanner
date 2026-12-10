@@ -128,7 +128,7 @@
     <a href="docs.html">Documentation</a>
     <a href="changelog.html" class="active">Changelog</a>
     <a href="paper-trading.html">Paper Trading</a>
-    <a href="dividend_scanner_v11.py" download>Download Scanner</a>
+    <a href="dividend_scanner_v12.py" download>Download Scanner</a>
   </div>
 
   <header>
@@ -139,12 +139,29 @@
 
   <div class="timeline">
 
-    <!-- v11 -->
+    <!-- v12 -->
     <div class="release" style="--dot:#4ade80;">
       <div class="release-card">
         <div class="release-head">
-          <span class="version">v11</span>
+          <span class="version">v12</span>
           <span class="badge current">Current</span>
+          <span class="release-date">December 10, 2026</span>
+        </div>
+        <div class="release-title">Option-income funds can be scanned, and an estimated ex-date is labelled as one.</div>
+        <ul class="changes">
+          <li><span class="lbl new">New</span> A new group in the universe: option-income funds, which sell options on an index and pay the premium out as a monthly distribution. The data feed publishes neither an annual dividend rate nor a next ex-date for these, so before this change they were dropped silently even when added to the list. The rate is now read from the last twelve months of payments and the next ex-date is projected from the gaps between past ones. One fund is on the list to start. <em>(Columns: Sector, Annual Yield, Ex-Date)</em></li>
+          <li><span class="lbl new">New</span> A column saying where each ex-date came from: published by the data feed, or estimated from the fund's own payment cadence. It appears on the candidates list and again on the Rotation Plan, because a projected date is the fund's to confirm and should never be mistaken for a published one. <em>(Column: Date Src)</em></li>
+          <li><span class="lbl imp">Improved</span> Option-income distributions are mostly classed as return of capital, which the after-tax columns do not model. They are taxed like any other dividend in the figures, which is the conservative reading, and the documentation says so.</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- v11 -->
+    <div class="release" style="--dot:#64748b;">
+      <div class="release-card">
+        <div class="release-head">
+          <span class="version">v11</span>
+          <span class="badge older">Older</span>
           <span class="release-date">September 9, 2026</span>
         </div>
         <div class="release-title">The dividend figure is read from what was actually paid, and a forecast is no longer treated as a fact.</div>

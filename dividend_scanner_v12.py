@@ -1,5 +1,5 @@
 """
-Dividend Capture Scanner  (v11)
+Dividend Capture Scanner  (v12)
 Pulls upcoming ex-dividend dates from Yahoo Finance and ranks the best
 dividend-capture candidates.
 
@@ -53,6 +53,13 @@ What it looks at:
                             judged safe to keep holding if a rebound takes far
                             longer than expected. They are flagged in the
                             output and win close calls in the Rotation Plan.
+  - Option-income ETFs    : funds that pay a monthly distribution out of option
+                            premium (see OPTION_INCOME_TICKERS). Yahoo carries
+                            no annual rate and no next ex-date for them, so both
+                            are read from the fund's own payment history: the
+                            rate is the last twelve months of payments and the
+                            next ex-date is projected from the payment cadence.
+                            A projected date is marked as such (see Date Src).
 """
 
 import yfinance as yf
@@ -107,6 +114,14 @@ CEF_TICKERS = [
 # are unreliable on Yahoo; these are a dependable proxy for the asset class).
 PREFERRED_TICKERS = ["PFF", "PFFA", "PFFD", "PGX", "PGF", "FPE", "PFXF"]
 
+# Option-income ETFs: funds that sell options on an index and pay the premium
+# out monthly. Yahoo Finance publishes neither an annual dividend rate nor a
+# next ex-date for these, so the scanner reads both from the payment history
+# (see fetch_candidate). The fund's distributions are mostly classed as return
+# of capital, which the tax columns do not model; they are taxed like any other
+# dividend here, which is the conservative reading.
+OPTION_INCOME_TICKERS = ["SPYI"]
+
 # ─── Preferred names (quality whitelist) ───
 # Companies and funds judged safe to keep holding for an extended period if a
 # rebound takes far longer than expected (the "would you be comfortable being
@@ -121,9 +136,10 @@ PREFERRED_EDGE = 0.10   # a preferred name wins the plan pick unless a
                         # non-preferred candidate scores >10% higher
 
 def get_universe():
-    """S&P 500 + high-yield names + CEFs + preferreds, de-duplicated."""
+    """S&P 500 + high-yield names + CEFs + preferreds + option-income ETFs, de-duplicated."""
     sp500 = get_sp500_tickers()
-    combined = sp500 + HIGH_YIELD_TICKERS + CEF_TICKERS + PREFERRED_TICKERS
+    combined = (sp500 + HIGH_YIELD_TICKERS + CEF_TICKERS + PREFERRED_TICKERS
+                + OPTION_INCOME_TICKERS)
     return list(dict.fromkeys(combined))  # preserves order, dedupes
 
 # ─── Filter config (adjust to taste) ───
@@ -147,6 +163,7 @@ EXCLUDED_SECTORS = ["Real Estate"]
 # Funds and ETFs have no sector on Yahoo, so they are labelled by type here.
 FUND_SECTORS = {t: "Fund - CEF" for t in CEF_TICKERS}
 FUND_SECTORS.update({t: "Fund - Preferred" for t in PREFERRED_TICKERS})
+FUND_SECTORS.update({t: "Fund - Option Income" for t in OPTION_INCOME_TICKERS})
 
 # ─── Economics / tax config ───
 # Dividend-capture trades are too short for the lower long-term capital-gains
@@ -217,6 +234,8 @@ HIGH_VOLUME = 2_000_000
 # figure whenever Yahoo's payment history has a gap, and it does so silently.
 DIV_RECENCY_DAYS   = 400   # ignore a "last dividend" older than this, it is not current
 DIV_CHECK_TOLERANCE = 0.15  # trailing-year total may differ from the annual rate by this
+EX_DATE_ESTIMATE_EVENTS = 6  # past ex-dates used to measure a fund's payment cadence
+MIN_HISTORY_PAYMENTS = 3     # fewest payments in the last year before history can stand in for Yahoo
 
 # ─── Rebound-metric config ───
 REBOUND_LOOKBACK_EVENTS = 8     # measure the last N ex-dividend events
@@ -291,6 +310,37 @@ def dividend_per_capture(hist: pd.DataFrame, div_rate: float):
             check = "OK"
 
     return last_amount, check
+
+
+def estimate_next_ex_date(hist: pd.DataFrame, today: datetime):
+    """
+    Projects the next ex-dividend date from the payment history, for names
+    Yahoo carries no ex-date for. Takes the last EX_DATE_ESTIMATE_EVENTS
+    ex-dates, uses the median gap between them as the cadence, and rolls
+    forward from the last one until the date is ahead of today.
+
+    Returns a naive datetime, or None when there are too few payments to
+    measure a cadence. The result is an ESTIMATE: the fund decides the real
+    date, and the row is marked so nobody mistakes the one for the other.
+    """
+    if "Dividends" not in hist.columns:
+        return None
+    paid = hist["Dividends"][hist["Dividends"] > 0]
+    if len(paid) < MIN_HISTORY_PAYMENTS:
+        return None
+    dates = paid.index[-EX_DATE_ESTIMATE_EVENTS:]
+    if dates.tz is not None:
+        dates = dates.tz_localize(None)
+    gaps = np.diff(dates.values).astype("timedelta64[D]").astype(int)
+    gap = int(np.median(gaps))
+    if gap < 1:
+        return None
+    nxt = dates[-1].to_pydatetime()
+    for _ in range(12):
+        if nxt.date() > today.date():
+            return nxt
+        nxt += pd.Timedelta(days=gap)
+    return None
 
 
 def compute_rebound(hist: pd.DataFrame):
@@ -451,11 +501,35 @@ def fetch_candidate(ticker: str, today: datetime):
         info = stock.info
 
         ex_date_ts = info.get("exDividendDate")
-        if not ex_date_ts:
+        div_rate = info.get("dividendRate")   # annual dividend in $
+        hist = None
+        date_src = "Yahoo"
+
+        if ticker in OPTION_INCOME_TICKERS and (not ex_date_ts or not div_rate):
+            # Yahoo has no dividend fields for these funds. Read the history
+            # early (it is needed later anyway) and take both from it.
+            hist = stock.history(period="2y", auto_adjust=False)
+            if "Dividends" not in hist.columns:
+                return None, None
+            paid = hist["Dividends"][hist["Dividends"] > 0]
+            recent = paid[paid.index >= hist.index.max() - pd.Timedelta(days=365)]
+            if not div_rate:
+                if len(recent) < MIN_HISTORY_PAYMENTS:
+                    return None, None
+                div_rate = float(recent.sum())   # the last twelve months of payments
+            if not ex_date_ts:
+                est = estimate_next_ex_date(hist, today)
+                if est is None:
+                    return None, None
+                ex_date = est
+                date_src = "Estimated"
+
+        if ex_date_ts:
+            # Yahoo timestamps are UTC; interpret them as UTC so the calendar
+            # date doesn't shift depending on the machine's time zone.
+            ex_date = datetime.fromtimestamp(ex_date_ts, tz=timezone.utc).replace(tzinfo=None)
+        elif date_src == "Yahoo":
             return None, None
-        # Yahoo timestamps are UTC; interpret them as UTC so the calendar
-        # date doesn't shift depending on the machine's time zone.
-        ex_date = datetime.fromtimestamp(ex_date_ts, tz=timezone.utc).replace(tzinfo=None)
         days_until = (ex_date.date() - today.date()).days
         if not (0 < days_until <= EX_DATE_WINDOW_DAYS):
             return None, None
@@ -464,7 +538,6 @@ def fetch_candidate(ticker: str, today: datetime):
         if not price or not (MIN_STOCK_PRICE <= price <= MAX_STOCK_PRICE):
             return None, None
 
-        div_rate = info.get("dividendRate")   # annual dividend in $
         if not div_rate:
             return None, None
         annual_yield = div_rate / price
@@ -481,7 +554,8 @@ def fetch_candidate(ticker: str, today: datetime):
             return None, None
 
         # Expensive step: history, only for stocks that passed the cheap filters
-        hist = stock.history(period="2y", auto_adjust=False)
+        if hist is None:
+            hist = stock.history(period="2y", auto_adjust=False)
 
         # One payment, taken from the last dividend actually paid (see the
         # function for why the annual rate is not divided by a payment count).
@@ -525,6 +599,7 @@ def fetch_candidate(ticker: str, today: datetime):
             "Sector":        sector,
             "Price":         round(price, 2),
             "Ex-Date":       ex_date.strftime("%Y-%m-%d"),
+            "Date Src":      date_src,
             "Days Until":    days_until,
             "Annual Yield":  f"{annual_yield:.2%}",
             "Capture Yield": f"{capture_yield:.2%}",
@@ -548,6 +623,7 @@ def fetch_candidate(ticker: str, today: datetime):
             "_liq":          liq,
             "_sector":       sector,
             "_ex_date":      ex_date.date(),
+            "_date_src":     date_src,
             "_price":        price,
             "_div":          div_per_capture,
             "_best_entry":   best_entry,
@@ -702,6 +778,7 @@ def build_rotation_plan(df: pd.DataFrame, today: datetime):
             "net_high": after_fee * (1 - TAX_RATE_HIGH),
             "net_low": after_fee * (1 - TAX_RATE_LOW),
             "div_check": row["Div Check"],
+            "date_src": row["_date_src"],
             "score": row["Score"], "worst": row["_worst"], "sector": row["_sector"],
             "pref": row["Ticker"] in FAVORED_TICKERS,
         })
@@ -759,6 +836,7 @@ def build_rotation_plan(df: pd.DataFrame, today: datetime):
             "Pref":       "Yes" if pick["pref"] else "",
             "Sector":     pick["sector"],
             "Ex-Date":    str(pick["ex"]),
+            "Date Src":   pick["date_src"],
             "Est. Sell":  str(pick["sell"]),
             "Cash Free":  str(pick["free"]),
             "Worst Reb":  pick["worst"] if pick["worst"] is not None else "N/A",
@@ -968,7 +1046,7 @@ def save_excel(shown: pd.DataFrame, plan_df: pd.DataFrame, out_file: str):
 def run_scanner():
     today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     total_capital = CAPITAL * N_SLICES
-    print(f"\nDividend Capture Scanner v11 - {today.strftime('%Y-%m-%d')}")
+    print(f"\nDividend Capture Scanner v12 - {today.strftime('%Y-%m-%d')}")
     print(f"Looking for ex-dates within the next {EX_DATE_WINDOW_DAYS} days")
     print(f"After-tax figures shown at two rates: {TAX_RATE_HIGH:.0%} (conservative) and {TAX_RATE_LOW:.0%} (optimistic)")
     fee_note = f", financing fee {FINANCE_FEE:.0%}" if FINANCE_FEE > 0 else ""
@@ -982,7 +1060,7 @@ def run_scanner():
         print(f"Excluded sectors: {', '.join(EXCLUDED_SECTORS)}")
     print(f"Preferred list: {len(FAVORED_TICKERS)} names flagged and favored in the plan\n")
 
-    print("Fetching universe (S&P 500 + high-yield names + CEFs + preferreds)...")
+    print("Fetching universe (S&P 500 + high-yield names + CEFs + preferreds + option-income ETFs)...")
     tickers = get_universe()
     print(f"Scanning {len(tickers)} stocks with {MAX_WORKERS} parallel workers...")
     print("(Stocks that pass the basic filters also get a rebound, trend,")
@@ -1026,7 +1104,7 @@ def run_scanner():
     df.index += 1
 
     display_cols = [
-        "Ticker", "Name", "Pref", "Sector", "Price", "Ex-Date", "Days Until",
+        "Ticker", "Name", "Pref", "Sector", "Price", "Ex-Date", "Date Src", "Days Until",
         "Annual Yield", "Capture Yield", "Div Check", "Div/100sh", "Capital",
         COL_AT_HIGH, COL_AT_LOW,
         "Avg Reb", "Worst Reb", "Recovered", "Best Entry", "Drop Ratio",
@@ -1045,6 +1123,9 @@ def run_scanner():
     print(f"                  in the Rotation Plan (see FAVORED_TICKERS at the top of the script)")
     print(f"  Sector        = the stock's sector. Whole sectors can be ruled out (see")
     print(f"                  EXCLUDED_SECTORS); the plan also warns when slices overlap in one")
+    print(f"  Date Src      = where the ex-date came from: 'Yahoo' = published; 'Estimated' =")
+    print(f"                  projected from the fund's own payment cadence because Yahoo carries")
+    print(f"                  no date for it. Check an estimated date with the fund before trading.")
     print(f"  Annual Yield  = full year's dividend as % of price (ranked by this, higher is better)")
     print(f"  Capture Yield = single dividend payment as % of price (what you collect per trade)")
     print(f"  Div Check     = whether the dividend history backs up the figure being used.")
