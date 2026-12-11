@@ -1,5 +1,5 @@
 """
-Dividend Capture Scanner  (v13)
+Dividend Capture Scanner  (v14)
 Pulls upcoming ex-dividend dates from Yahoo Finance and ranks the best
 dividend-capture candidates.
 
@@ -135,6 +135,9 @@ FAVORED_TICKERS = [
 ]
 PREFERRED_EDGE = 0.10   # a preferred name wins the plan pick unless a
                         # non-preferred candidate scores >10% higher
+# A preferred name is also kept when its sector is in EXCLUDED_SECTORS (a
+# hand-picked name beats a blanket sector rule). The run lists these
+# exceptions so the sector exposure is never hidden.
 
 def get_universe():
     """S&P 500 + high-yield names + CEFs + preferreds + option-income ETFs, de-duplicated."""
@@ -559,7 +562,10 @@ def fetch_candidate(ticker: str, today: datetime):
 
         # Sector, with a fund/ETF fallback since Yahoo leaves those blank.
         sector = info.get("sector") or FUND_SECTORS.get(ticker) or "Unknown"
-        if sector in EXCLUDED_SECTORS:
+        if sector in EXCLUDED_SECTORS and ticker not in FAVORED_TICKERS:
+            # A name on the preferred list was picked by hand, so it is kept
+            # even when its sector is ruled out. Its sector still shows in
+            # the results, so the exposure is visible rather than hidden.
             return None, f"EXCLUDED:{ticker} ({sector})"
 
         avg_volume = info.get("averageVolume") or 0
@@ -1062,7 +1068,7 @@ def save_excel(shown: pd.DataFrame, plan_df: pd.DataFrame, out_file: str):
 def run_scanner():
     today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     total_capital = CAPITAL * N_SLICES
-    print(f"\nDividend Capture Scanner v13 - {today.strftime('%Y-%m-%d')}")
+    print(f"\nDividend Capture Scanner v14 - {today.strftime('%Y-%m-%d')}")
     print(f"Looking for ex-dates within the next {EX_DATE_WINDOW_DAYS} days")
     print(f"After-tax figures shown at two rates: {TAX_RATE_HIGH:.0%} (conservative) and {TAX_RATE_LOW:.0%} (optimistic)")
     fee_note = f", financing fee {FINANCE_FEE:.0%}" if FINANCE_FEE > 0 else ""
@@ -1078,6 +1084,7 @@ def run_scanner():
         print(f"this plan overstates what it can do.")
     if EXCLUDED_SECTORS:
         print(f"Excluded sectors: {', '.join(EXCLUDED_SECTORS)}")
+        print(f"Preferred names are kept even in an excluded sector (listed when they qualify)")
     print(f"Preferred list: {len(FAVORED_TICKERS)} names flagged and favored in the plan\n")
 
     print("Fetching universe (S&P 500 + high-yield names + CEFs + preferreds + option-income ETFs)...")

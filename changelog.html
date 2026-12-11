@@ -128,7 +128,7 @@
     <a href="docs.html">Documentation</a>
     <a href="changelog.html" class="active">Changelog</a>
     <a href="paper-trading.html">Paper Trading</a>
-    <a href="dividend_scanner_v13.py" download>Download Scanner</a>
+    <a href="dividend_scanner_v14.py" download>Download Scanner</a>
   </div>
 
   <header>
@@ -139,12 +139,27 @@
 
   <div class="timeline">
 
-    <!-- v13 -->
+    <!-- v14 -->
     <div class="release" style="--dot:#4ade80;">
       <div class="release-card">
         <div class="release-head">
-          <span class="version">v13</span>
+          <span class="version">v14</span>
           <span class="badge current">Current</span>
+          <span class="release-date">December 11, 2026</span>
+        </div>
+        <div class="release-title">A name on the preferred list is kept even when its sector is ruled out.</div>
+        <ul class="changes">
+          <li><span class="lbl fix">Fix</span> The sector exclusion was dropping names that are also on the preferred list, so a hand-picked name in an excluded sector could never appear no matter how it scored. A preferred name now passes the sector rule; its sector still shows on the row, so the exposure is visible rather than hidden, and the run says that such exceptions are allowed. One mortgage REIT on the preferred list was the case that showed this up. <em>(Columns: Pref, Sector)</em></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- v13 -->
+    <div class="release" style="--dot:#64748b;">
+      <div class="release-card">
+        <div class="release-head">
+          <span class="version">v13</span>
+          <span class="badge older">Older</span>
           <span class="release-date">December 10, 2026</span>
         </div>
         <div class="release-title">The account's positions move out of the script into a private file.</div>

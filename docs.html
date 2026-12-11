@@ -194,7 +194,7 @@
     <a href="docs.html" class="active">Documentation</a>
     <a href="changelog.html">Changelog</a>
     <a href="paper-trading.html">Paper Trading</a>
-    <a href="dividend_scanner_v13.py" download>Download Scanner</a>
+    <a href="dividend_scanner_v14.py" download>Download Scanner</a>
   </div>
 
   <header>
@@ -240,7 +240,7 @@
     <h2><span class="ic">▶️</span> 3. Running the Scanner</h2>
     <p>Open PowerShell or Command Prompt, go to the folder where you saved the scanner, and run it. Replace the path with your actual folder location.</p>
     <div class="code-block">cd "C:\Users\YourName\Documents\stock scanner"
-python dividend_scanner_v13.py</div>
+python dividend_scanner_v14.py</div>
     <p>It scans roughly 576 stocks in parallel and runs a rebound analysis on every stock that passes the filters, finishing in about 1 to 2 minutes. When it finishes, the ranked list prints in the window and is saved in the same folder in two formats: a plain <code>candidates_YYYYMMDD.csv</code> and a formatted <code>candidates_YYYYMMDD.xlsx</code> for Excel, with a bold locked header row and sized columns so it is easy to read.</p>
     <div class="note"><strong>Tip:</strong> Close any open <code>candidates_*.csv</code> or <code>candidates_*.xlsx</code> file before running, otherwise the scanner cannot save the new one.</div>
     <h3>Automatic morning run</h3>
@@ -394,7 +394,7 @@ schtasks /change /tn "DividendScannerDaily" /enable</div>
 
   <section id="config">
     <h2><span class="ic">⚙️</span> 9. Configuration</h2>
-    <p>All the filter settings live at the top of <code>dividend_scanner_v13.py</code> and can be changed at any time:</p>
+    <p>All the filter settings live at the top of <code>dividend_scanner_v14.py</code> and can be changed at any time:</p>
     <div class="code-block">MIN_ANNUAL_YIELD     = 0.03      # 3% floor
 MIN_AVG_VOLUME       = 100_000   # shares per day
 MIN_STOCK_PRICE      = 5.0       # dollars
@@ -414,11 +414,11 @@ DIV_RECENCY_DAYS     = 400       # ignore a last dividend older than this
 DIV_CHECK_TOLERANCE  = 0.15      # how far the year's payments may sit from the annual rate
 OPTION_INCOME_TICKERS = [...]    # option-income funds read from their own payment history
 EX_DATE_ESTIMATE_EVENTS = 6      # past payments used to project a missing ex-date
-FAVORED_TICKERS      = [...]     # the preferred list: names safe to hold long
+FAVORED_TICKERS      = [...]     # the preferred list: names safe to hold long (kept even in an excluded sector)
 PREFERRED_EDGE       = 0.10      # preferred names win plan picks within 10%</div>
     <p>For example, to only see stocks paying 5% or more, change <code>MIN_ANNUAL_YIELD</code> to <code>0.05</code>. To change the tax estimates, adjust <code>TAX_RATE_HIGH</code> and <code>TAX_RATE_LOW</code> (for example <code>0.24</code> for 24%); the column names follow automatically.</p>
     <p><code>CAPITAL</code> is the size of one slice, not the total. Four slices of $50,000 means $200,000 committed in four pots that trade independently. Raising <code>CAPITAL</code> on its own makes each individual position bigger, which is a real risk in thinly traded names, so it is usually better to add slices than to enlarge them.</p>
-    <p><code>EXCLUDED_SECTORS</code> drops whole sectors from the results, and the run reports how many names were removed so an excluded sector is never silently missing. Worth knowing before using it: excluding a sector removes the names, not the risk behind them. Interest rates move real estate, utilities, lending companies and bond funds alike, so ruling out one of them narrows the list without removing the exposure that comes with high yields.</p>
+    <p><code>EXCLUDED_SECTORS</code> drops whole sectors from the results, and the run reports how many names were removed so an excluded sector is never silently missing. Worth knowing before using it: excluding a sector removes the names, not the risk behind them. Interest rates move real estate, utilities, lending companies and bond funds alike, so ruling out one of them narrows the list without removing the exposure that comes with high yields. A name on the preferred list (<code>FAVORED_TICKERS</code>) is the one exception: it is kept even when its sector is excluded, because a name chosen by hand should beat a blanket rule. Its sector still shows on the row and the run says such exceptions are allowed, so nothing is hidden.</p>
     <p><code>HOLDINGS</code> is the list of positions the account currently owns, with the slice each one sits in and the date its cash is expected back. Leaving the date out marks the position as stuck and blocks that slice. Keeping this list current matters: an out-of-date list produces a plan that looks fine and cannot be funded, which is why <code>HOLDINGS_AS_OF</code> and <code>HOLDINGS_MAX_AGE_DAYS</code> exist. Set <code>HOLDINGS_AS_OF</code> to the day the list was last checked against the account; once it is older than <code>HOLDINGS_MAX_AGE_DAYS</code> the plan is refused rather than printed.</p>
     <p>A real account's positions are private, so they do not have to live in the script itself. If a file called <code>holdings_local.py</code> sits in the same folder, holding its own <code>HOLDINGS</code> and <code>HOLDINGS_AS_OF</code>, the scanner reads the book from there instead and says so at the top of each run. Keep that file out of any shared copy. With no such file and an empty list, every slice is treated as free, which is the right starting point for someone who is not holding anything yet, and the run prints a warning so it is never mistaken for a checked book.</p>
     <p><code>DIV_RECENCY_DAYS</code> is how far back a dividend can be and still count as the current payment; anything older falls back to the published annual rate divided by four. <code>DIV_CHECK_TOLERANCE</code> is how far the last year's payments may sit from the annual rate before the Div Check column flags them, so 0.15 means a 15% difference either way is treated as normal rounding.</p>
@@ -433,7 +433,7 @@ PREFERRED_EDGE       = 0.10      # preferred names win plan picks within 10%</di
   </section>
 
   <footer>
-    <p>Dividend Capture Scanner v13 &middot; Developed by Andrew D. &middot; <a href="index.html">Back to home</a></p>
+    <p>Dividend Capture Scanner v14 &middot; Developed by Andrew D. &middot; <a href="index.html">Back to home</a></p>
   </footer>
 
 </div>
